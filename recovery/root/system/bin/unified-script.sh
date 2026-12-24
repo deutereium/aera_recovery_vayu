@@ -4,7 +4,7 @@
 load_vayu()
 {
     resetprop "ro.product.name" "vayu"
-    resetprop "ro.product.model" "Poco X3 Pro NFC (M2102J20SG)"
+    resetprop "ro.product.model" "Poco X3 Pro (vayu)"
 }
 
 load_bhima()

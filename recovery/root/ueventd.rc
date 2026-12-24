@@ -3,7 +3,7 @@
 # Modify for: multi projects using different bdf, adding persist into firmware_directories
 #firmware_directories /etc/firmware/ /odm/firmware/ /vendor/firmware/ /firmware/image/
 # else /* OPLUS_FEATURE_WIFI_BDF */
-firmware_directories /etc/firmware/ /odm/firmware/ /mnt/vendor/persist/copy/ /mnt/vendor/persist/ /odm/etc/wifi/ /vendor/firmware/ /firmware/image/
+firmware_directories /etc/firmware/ /odm/firmware/ /mnt/vendor/persist/copy/ /vendor/firmware_mnt/image/qca6390/ /vendor/firmware_mnt/image/qca6490/ /mnt/vendor/persist/ /odm/etc/wifi/ /vendor/firmware_mnt/image/ /vendor/firmware/ /firmware/image/
 #endif /* OPLUS_FEATURE_WIFI_BDF */
 
 uevent_socket_rcvbuf_size 16M

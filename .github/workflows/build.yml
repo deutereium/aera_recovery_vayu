@@ -63,6 +63,10 @@ jobs:
           repo init -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0 --depth=1
           repo sync -c --force-sync --no-clone-bundle --no-tags -j$(nproc)
 
+      - name: Fetch wpa_supplicant_8
+        run: |
+          git clone --depth=1 -b android16-s2-release https://android.googlesource.com/platform/external/wpa_supplicant_8 aera/external/wpa_supplicant_8
+
       - name: Install device tree
         run: |
           mkdir -p aera/device/xiaomi/vayu
@@ -148,6 +152,5 @@ jobs:
           name: AERA-vayu-${{ github.run_number }}
           path: |
             aera/out/target/product/vayu/AERA*.img
-            aera/out/target/product/vayu/recovery.img
           if-no-files-found: error
           retention-days: 30
