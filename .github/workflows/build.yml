@@ -89,13 +89,41 @@ jobs:
           echo "KERNEL_ASSET=$(basename "$KERNEL_ZIP_URL")" >> "$GITHUB_ENV"
 
       - name: Build recovery image
+        env:
+          GOGC: "50"
+          GOMEMLIMIT: "10GiB"
+          ALLOW_MISSING_DEPENDENCIES: "true"
         run: |
           cd aera
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build/soong/ui/build/soong.go")
+          s = p.read_text()
+          marker = '\tinvocationEnv := make(map[string]string)\n'
+          extra = marker + '\tfor _, k := range []string{"GOGC", "GOMEMLIMIT"} {\n\t\tif v := os.Getenv(k); v != "" {\n\t\t\tinvocationEnv[k] = v\n\t\t}\n\t}\n'
+          if "invocationEnv[k] = v" not in s:
+              if marker not in s:
+                  raise SystemExit("patch target not found")
+              p.write_text(s.replace(marker, extra, 1))
+          print("Patched build/soong to forward GOGC/GOMEMLIMIT")
+          PY
           set +e
           source build/envsetup.sh
           set -e
           lunch twrp_vayu-bp2a-eng
-          mka adbd recoveryimage
+          m -j4 adbd recoveryimage &
+          build_pid=$!
+          while kill -0 "$build_pid" 2>/dev/null; do
+            sleep 60
+            if kill -0 "$build_pid" 2>/dev/null; then
+              echo "AERA vayu build active at $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+              free -h
+              swapon --show
+              df -h "$PWD"
+              ps -eo pid,stat,etime,%cpu,%mem,rss,comm --sort=-%cpu | head -n 8 || true
+            fi
+          done
+          wait "$build_pid"
 
       - name: Verify output
         run: |
