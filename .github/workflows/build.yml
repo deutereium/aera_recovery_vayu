@@ -1,0 +1,125 @@
+name: Build AERA for vayu
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      kernel_zip_url:
+        description: 'E404 kernel zip URL'
+        required: true
+        default: 'https://github.com/deutereium/xiaomi_sm8150_kernel_e404/releases/download/R3/RE404-POCO_X3_PRO-260804-0537.zip'
+      kernel_zip_sha256:
+        description: 'SHA256 of the kernel zip'
+        required: true
+        default: 'e5d0b5e660b2cd45c0e1d7b70836d792ac17b9ff2f8357d603391b79c3595a3f'
+
+permissions:
+  contents: read
+
+env:
+  KERNEL_ZIP_URL: ${{ github.event.inputs.kernel_zip_url || 'https://github.com/deutereium/xiaomi_sm8150_kernel_e404/releases/download/R3/RE404-POCO_X3_PRO-260804-0537.zip' }}
+  KERNEL_ZIP_SHA256: ${{ github.event.inputs.kernel_zip_sha256 || 'e5d0b5e660b2cd45c0e1d7b70836d792ac17b9ff2f8357d603391b79c3595a3f' }}
+
+jobs:
+  build:
+    name: AERA vayu
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show disk before cleanup
+        run: df -h /
+
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@main
+
+      - name: Show disk after cleanup
+        run: df -h /
+
+      - name: Add swap
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Install build dependencies
+        run: |
+          git clone --depth=1 https://gitlab.com/OrangeFox/misc/scripts.git "$RUNNER_TEMP/of-scripts"
+          sudo bash "$RUNNER_TEMP/of-scripts/setup/android_build_env.sh"
+          sudo apt-get install -y libssl-dev libelf-dev python-is-python3 lz4 zstd
+
+      - name: Sync AERA sources
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          export PATH="$HOME/bin:$PATH"
+          mkdir -p aera
+          cd aera
+          repo init -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0 --depth=1
+          repo sync -c --force-sync --no-clone-bundle --no-tags -j$(nproc)
+
+      - name: Install device tree
+        run: |
+          mkdir -p aera/device/xiaomi/vayu
+          rsync -a --exclude aera --exclude .github --exclude .git "$GITHUB_WORKSPACE/" aera/device/xiaomi/vayu/
+          echo "TREE_COMMIT=$(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Install E404 kernel, dtb and dtbo
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/kernel.zip" "$KERNEL_ZIP_URL"
+          echo "$KERNEL_ZIP_SHA256  $RUNNER_TEMP/kernel.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/kernel-zip"
+          unzip -q -o "$RUNNER_TEMP/kernel.zip" VAYU-Image VAYU-dtb VAYU-dtbo.img -d "$RUNNER_TEMP/kernel-zip"
+          p=aera/device/xiaomi/vayu/prebuilt
+          mkdir -p "$p/dtbs"
+          gzip -n -9 -c "$RUNNER_TEMP/kernel-zip/VAYU-Image" > "$RUNNER_TEMP/Image.gz"
+          gzip -dc "$RUNNER_TEMP/Image.gz" | cmp - "$RUNNER_TEMP/kernel-zip/VAYU-Image"
+          cat "$RUNNER_TEMP/Image.gz" "$RUNNER_TEMP/kernel-zip/VAYU-dtb" > "$p/Image.gz-dtb"
+          install -m 0644 "$RUNNER_TEMP/kernel-zip/VAYU-dtb" "$p/dtbs/vayu.dtb"
+          install -m 0644 "$RUNNER_TEMP/kernel-zip/VAYU-dtbo.img" "$p/dtbo.img"
+          test "$(stat -c%s "$p/Image.gz-dtb")" -eq "$(( $(stat -c%s "$RUNNER_TEMP/Image.gz") + $(stat -c%s "$RUNNER_TEMP/kernel-zip/VAYU-dtb") ))"
+          file "$p/Image.gz-dtb" "$p/dtbs/vayu.dtb" "$p/dtbo.img"
+          ls -lh "$p/Image.gz-dtb" "$p/dtbs/vayu.dtb" "$p/dtbo.img"
+          sha256sum "$p/Image.gz-dtb" "$p/dtbs/vayu.dtb" "$p/dtbo.img" "$RUNNER_TEMP/kernel-zip/VAYU-Image" | tee "$RUNNER_TEMP/kernel-sha256.txt"
+          echo "KERNEL_ASSET=$(basename "$KERNEL_ZIP_URL")" >> "$GITHUB_ENV"
+
+      - name: Build recovery image
+        run: |
+          cd aera
+          set +e
+          source build/envsetup.sh
+          set -e
+          lunch twrp_vayu-bp2a-eng
+          mka adbd recoveryimage
+
+      - name: Verify output
+        run: |
+          out=aera/out/target/product/vayu
+          ls -lh "$out"/*.img
+          find "$out" -maxdepth 1 -name 'AERA*.img' -o -name 'recovery.img' | sort | tee "$RUNNER_TEMP/images.txt"
+          find "$out" -maxdepth 1 -name 'AERA*.img' -exec sha256sum {} + | tee "$RUNNER_TEMP/sha256.txt"
+          {
+            echo "### AERA vayu"
+            echo "- Kernel asset: $KERNEL_ASSET"
+            echo "- Device tree commit: $TREE_COMMIT"
+            echo "- Commit: $GITHUB_SHA"
+            echo '```'
+            cat "$RUNNER_TEMP/kernel-sha256.txt"
+            cat "$RUNNER_TEMP/sha256.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload recovery image
+        uses: actions/upload-artifact@v4
+        with:
+          name: AERA-vayu-${{ github.run_number }}
+          path: |
+            aera/out/target/product/vayu/AERA*.img
+            aera/out/target/product/vayu/recovery.img
+          if-no-files-found: error
+          retention-days: 30
