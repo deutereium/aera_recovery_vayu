@@ -50,7 +50,7 @@ jobs:
         run: |
           git clone --depth=1 https://gitlab.com/OrangeFox/misc/scripts.git "$RUNNER_TEMP/of-scripts"
           sudo bash "$RUNNER_TEMP/of-scripts/setup/android_build_env.sh"
-          sudo apt-get install -y libssl-dev libelf-dev python-is-python3 lz4 zstd
+          sudo apt-get install -y libssl-dev libelf-dev python-is-python3 lz4 zstd xz-utils
 
       - name: Sync AERA sources
         run: |
@@ -106,6 +106,15 @@ jobs:
                   raise SystemExit("patch target not found")
               p.write_text(s.replace(marker, extra, 1))
           print("Patched build/soong to forward GOGC/GOMEMLIMIT")
+          m = Path("build/core/Makefile")
+          ms = m.read_text()
+          old = "COMPRESSION_COMMAND := $(GZIP)\n"
+          new = "COMPRESSION_COMMAND := xz -9 --format=lzma\n"
+          if old in ms:
+              m.write_text(ms.replace(old, new, 1))
+              print("Patched ramdisk compression to LZMA")
+          elif new not in ms:
+              raise SystemExit("ramdisk compression patch target not found")
           PY
           set +e
           source build/envsetup.sh
@@ -128,6 +137,21 @@ jobs:
       - name: Verify output
         run: |
           out=aera/out/target/product/vayu
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          out = Path("aera/out/target/product/vayu")
+          rd = (out / "ramdisk-recovery.img").read_bytes()
+          img = (out / "recovery.img").read_bytes()
+          rsize = struct.unpack_from("<I", img, 16)[0]
+          print(f"ramdisk={len(rd)} header_ramdisk_size={rsize} magic={rd[:4].hex()}")
+          if not rd.startswith(b"\x5d\x00\x00"):
+              raise SystemExit("ramdisk is not LZMA")
+          if len(rd) >= 41943040:
+              raise SystemExit("ramdisk still too large")
+          if rsize != len(rd):
+              raise SystemExit("ramdisk size mismatch in boot header")
+          PY
           ls -lh "$out"/*.img
           find "$out" -maxdepth 1 -name 'AERA*.img' -o -name 'recovery.img' | sort | tee "$RUNNER_TEMP/images.txt"
           find "$out" -maxdepth 1 -name 'AERA*.img' -exec sha256sum {} + | tee "$RUNNER_TEMP/sha256.txt"
