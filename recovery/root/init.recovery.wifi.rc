@@ -66,6 +66,7 @@ on property:vendor.peripheral.modem.state=ONLINE
     start aera-cnss-daemon
     start aera-wlan-driver
     start wpa_supplicant
+    start aera-wifi-diag
 
 on property:wifi.driver.ready=true
     mkdir /tmp/recovery 0777 root root
