@@ -52,6 +52,7 @@ on property:sys.aera.wlan.up=1
     start aera-cnss-daemon
     start aera-wlan-driver
     start wpa_supplicant
+    start aera-wifi-diag
 
 on property:init.svc.aera-peripheral-manager=running
     start aera-peripheral-proxy
@@ -121,15 +122,22 @@ service aera-cnss-daemon /vendor/bin/cnss-daemon -n -l
     setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64
     seclabel u:r:recovery:s0
 
-service aera-wlan-driver /system/bin/sh -c "printf 'ON\\000' > /dev/wlan; until test -e /sys/class/net/wlan0; do sleep 1; done; setprop wifi.driver.ready true"
+service aera-wlan-driver /system/bin/sh -c "mkdir -p /data/media/0/AERA/logs; L=/data/media/0/AERA/logs/wlan-driver.log; { date; echo start; ls -l /dev/wlan; } >$L 2>&1; while ! test -e /sys/class/net/wlan0; do if test -e /dev/wlan; then printf 'ON\\000' > /dev/wlan 2>>$L; echo write-rc=$? >>$L; else echo missing-dev-wlan >>$L; fi; sleep 5; done; echo wlan0-ready >>$L; setprop wifi.driver.ready true"
     disabled
     oneshot
     user root
     group root wifi
     seclabel u:r:recovery:s0
 
-service wpa_supplicant /system/bin/wpa_supplicant -Dnl80211 -iwlan0 -dd -O/tmp/recovery/sockets -c/vendor/etc/wifi/wpa_supplicant.conf
+service wpa_supplicant /system/bin/sh -c "mkdir -p /tmp/recovery/sockets /data/media/0/AERA/logs; exec >>/data/media/0/AERA/logs/wpa_supplicant.log 2>&1; echo waiting-for-wlan0; while ! test -e /sys/class/net/wlan0; do sleep 1; done; echo wlan0-found; exec /system/bin/wpa_supplicant -Dnl80211 -iwlan0 -dd -O/tmp/recovery/sockets -c/vendor/etc/wifi/wpa_supplicant.conf"
     disabled
     user root
     group root wifi inet net_admin
+    seclabel u:r:recovery:s0
+
+service aera-wifi-diag /system/bin/sh -c "sleep 25; mkdir -p /data/media/0/AERA/logs; L=/data/media/0/AERA/logs/wifi-diag.log; { date; echo ===PROPS; getprop; echo ===NET; ls -l /dev/wlan /sys/class/net /sys/class/net/wlan0 /tmp/recovery/sockets; echo ===DMESG; dmesg; echo ===LOGCAT; logcat -d; } >$L 2>&1; sleep 30; { echo ===LATER; date; dmesg | tail -200; ls -l /sys/class/net/wlan0 /tmp/recovery/sockets; } >>$L 2>&1"
+    disabled
+    oneshot
+    user root
+    group root
     seclabel u:r:recovery:s0
