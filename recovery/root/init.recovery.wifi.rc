@@ -12,22 +12,9 @@ on property:init.svc.aera-irsc-util=stopped
     # Qualcomm's modem TFTP server expects Android's RFS routing layout
     # before the modem is brought online. Recovery cannot decrypt /data, so
     # give the vendor daemons a session-only writable /data/vendor overlay.
-    mkdir /data/vendor 0771 root root
-    mount tmpfs tmpfs /data/vendor mode=0771,uid=0,gid=0
+    exec u:r:recovery:s0 root root -- /system/bin/aera-vendor-overlay.sh
     mkdir /tmp/rfs-ramdumps 0770 root system
     mkdir /tmp/rfs-ramdumps/modem 0770 root system
-    mkdir /data/vendor/tombstones 0770 root system
-    mkdir /data/vendor/tombstones/rfs 0770 root system
-    mkdir /data/vendor/tombstones/rfs/modem 0770 root system
-    mkdir /data/vendor/tombstones/rfs/lpass 0770 root system
-    mkdir /data/vendor/tombstones/rfs/tn 0770 root system
-    mkdir /data/vendor/tombstones/rfs/slpi 0770 root system
-    mkdir /data/vendor/tombstones/rfs/cdsp 0770 root system
-    mkdir /data/vendor/tombstones/rfs/wpss 0770 root system
-    mkdir /data/vendor/wifi 0771 system system
-    mkdir /data/vendor/wifi/sockets 0771 system system
-    mkdir /data/vendor/wifi/wpa 0770 system system
-    mkdir /data/vendor/wifi/wpa/sockets 0770 system system
     mkdir /vendor/rfs 0755 root root
     mkdir /vendor/rfs/msm 0755 root root
     mkdir /vendor/rfs/msm/mpss 0755 root root
@@ -54,6 +41,7 @@ on property:init.svc.aera-irsc-util=stopped
 
 on property:sys.aera.wlan.up=1
     setprop sys.aera.wlan.up 0
+    exec u:r:recovery:s0 root root -- /system/bin/aera-vendor-overlay.sh
     start aera-cnss-daemon
     start aera-wlan-driver
     start wpa_supplicant
@@ -63,6 +51,7 @@ on property:init.svc.aera-peripheral-manager=running
     start aera-peripheral-proxy
 
 on property:vendor.peripheral.modem.state=ONLINE
+    exec u:r:recovery:s0 root root -- /system/bin/aera-vendor-overlay.sh
     start aera-cnss-daemon
     start aera-wlan-driver
     start wpa_supplicant
