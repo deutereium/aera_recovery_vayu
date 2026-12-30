@@ -63,6 +63,19 @@ jobs:
           repo init -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0 --depth=1
           repo sync -c --force-sync --no-clone-bundle --no-tags -j$(nproc)
 
+      - name: Patch LVGL landscape rotation fix
+        run: |
+          cd aera
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("external/lvgl/src/drivers/opengles/lv_opengles_driver.c")
+          lines = p.read_text().splitlines(keepends=True)
+          new_lines = [line for line in lines if '*h_flip = !*h_flip;' not in line and '*v_flip = !*v_flip;' not in line]
+          removed = len(lines) - len(new_lines)
+          p.write_text(''.join(new_lines))
+          print(f"Removed {removed} h_flip/v_flip toggle lines from populate_vertex_buffer")
+          PY
+
       - name: Install device tree
         run: |
           mkdir -p aera/device/xiaomi/vayu
